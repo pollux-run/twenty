@@ -14,7 +14,7 @@ max = 2
 
 [services.web.build]
 context = "."
-dockerfile = "Dockerfile"
+dockerfile = ".pollux/twenty/Dockerfile"
 
 [services.worker]
 size = "shared-cpu-1x:2048"
