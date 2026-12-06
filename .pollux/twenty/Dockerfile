@@ -89,6 +89,13 @@ COPY ./packages/twenty-ui /app/packages/twenty-ui
 COPY ./packages/twenty-shared /app/packages/twenty-shared
 COPY ./packages/twenty-sdk /app/packages/twenty-sdk
 COPY ./packages/twenty-client-sdk /app/packages/twenty-client-sdk
+# The upstream package script otherwise replaces NODE_OPTIONS with an 8 GiB limit.
+RUN node -e 'const fs = require("node:fs"); \
+  const file = "packages/twenty-front/package.json"; \
+  const pkg = JSON.parse(fs.readFileSync(file, "utf8")); \
+  pkg.scripts.build = pkg.scripts.build.replace(/--max-old-space-size=[0-9]+/, "--max-old-space-size=3072"); \
+  fs.writeFileSync(file, JSON.stringify(pkg));'
+
 RUN npx nx run twenty-front:lingui:extract && \
     npx nx run twenty-front:lingui:compile
 # To skip the memory-intensive frontend build, pre-build on the host:
