@@ -1,0 +1,33 @@
+manifest = 1
+
+[project]
+private = true
+
+[services.web]
+port = 3000
+health = "/healthz"
+size = "shared-cpu-1x:2048"
+
+[services.web.scale]
+min = 2
+max = 2
+
+[services.web.build]
+context = "."
+dockerfile = "Dockerfile"
+
+[services.worker]
+size = "shared-cpu-1x:2048"
+command = ["yarn", "worker:prod"]
+
+[database.main]
+migrate = ["pollux-twenty-migrate"]
+
+[storage.files]
+
+[twins]
+source = "empty"
+
+[cache]
+size = "shared-cpu-1x:512"
+evict = false
