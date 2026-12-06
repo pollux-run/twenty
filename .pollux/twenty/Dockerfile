@@ -89,23 +89,20 @@ COPY ./packages/twenty-ui /app/packages/twenty-ui
 COPY ./packages/twenty-shared /app/packages/twenty-shared
 COPY ./packages/twenty-sdk /app/packages/twenty-sdk
 COPY ./packages/twenty-client-sdk /app/packages/twenty-client-sdk
-# The upstream package script otherwise replaces NODE_OPTIONS with an 8 GiB limit.
-RUN node -e 'const fs = require("node:fs"); \
-  const file = "packages/twenty-front/package.json"; \
-  const pkg = JSON.parse(fs.readFileSync(file, "utf8")); \
-  pkg.scripts.build = pkg.scripts.build.replace(/--max-old-space-size=[0-9]+/, "--max-old-space-size=3072"); \
-  fs.writeFileSync(file, JSON.stringify(pkg));'
-
+# Let Nx finish the workspace prerequisites before starting Vite. Its
+# scheduler and plugin processes otherwise remain resident during bundling.
 RUN npx nx run twenty-front:lingui:extract && \
-    npx nx run twenty-front:lingui:compile
-# To skip the memory-intensive frontend build, pre-build on the host:
-#   npx nx build twenty-front
-# The check below will use packages/twenty-front/build/ if it already exists.
-RUN if [ -d /app/packages/twenty-front/build ]; then \
-      echo "Using pre-built frontend from host"; \
-    else \
-      NODE_OPTIONS="--max-old-space-size=3072" npx nx build twenty-front; \
-    fi
+    npx nx run twenty-front:lingui:compile && \
+    npx nx run-many --target=build \
+      --projects=twenty-ui,twenty-shared,twenty-client-sdk,twenty-sdk,twenty-front-component-renderer \
+      --parallel=1
+
+# Bound both the Node heap and the native bundler workers in the 4 GiB guest.
+# Oxc minifies in-process and keeps Vite's output chunk-size checks enabled.
+RUN cd /app/packages/twenty-front && \
+    NODE_ENV=production NODE_OPTIONS=--max-old-space-size=2432 \
+    RAYON_NUM_THREADS=1 GOMAXPROCS=2 UV_THREADPOOL_SIZE=2 \
+    node ../../node_modules/vite/bin/vite.js build --minify oxc
 
 
 # ===========================================================================
