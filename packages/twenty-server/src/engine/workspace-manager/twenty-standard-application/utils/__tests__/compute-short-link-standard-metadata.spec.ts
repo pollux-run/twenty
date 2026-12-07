@@ -53,11 +53,13 @@ describe('ShortLink standard metadata build', () => {
 
     expect(index).toMatchObject({ isUnique: true });
     expect(index?.flatIndexFieldMetadatas).toHaveLength(1);
-    expect(index?.flatIndexFieldMetadatas[0].fieldMetadataId).toBe(
+    const hashField =
       allFlatEntityMaps.flatFieldMetadataMaps.byUniversalIdentifier[
         STANDARD_OBJECTS.shortLink.fields.templateAndResolvedUrlHash
           .universalIdentifier
-      ]?.id,
-    );
+      ];
+
+    expect(hashField).toMatchObject({ isUnique: true });
+    expect(index?.flatIndexFieldMetadatas[0].fieldMetadataId).toBe(hashField?.id);
   });
 });

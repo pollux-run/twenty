@@ -215,6 +215,7 @@ export const buildShortLinkStandardFlatFieldMetadatas = (
       icon: 'Icon123',
       isSystem: true,
       isNullable: false,
+      isUnique: true,
       isUIEditable: false,
     }),
   };
