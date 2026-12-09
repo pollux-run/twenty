@@ -1,8 +1,5 @@
 manifest = 1
 
-[project]
-private = true
-
 [services.web]
 port = 3000
 health = "/healthz"
@@ -31,3 +28,4 @@ source = "empty"
 [cache]
 size = "shared-cpu-1x:512"
 evict = false
+
