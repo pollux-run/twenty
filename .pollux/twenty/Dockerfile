@@ -1,5 +1,10 @@
-# Production build stages adapted from packages/twenty-docker/twenty/Dockerfile.
-# Build context is the root of the fork so COPY reads the branch's source.
+# Twenty's packages/twenty-docker/twenty/Dockerfile (stages server-deps to
+# twenty), changed only to build within a 4 GiB Pollux build machine: the
+# server is built before the frontend's dependencies are installed, Nx runs one
+# task at a time, and the Node heaps and Vite's native workers are bounded.
+# Upstream builds the two halves side by side with an 8 GiB frontend heap.
+# Delete this file and point pollux.toml at upstream's once Pollux builds can
+# have about 8 GiB of memory. Keep it in step with upstream's on every sync.
 
 # ===========================================================================
 # Base image
@@ -195,11 +200,3 @@ COPY --chown=1000 --from=twenty-front-build /app/packages/twenty-front/build /ap
 
 LABEL org.opencontainers.image.description="Twenty image with backend and frontend."
 
-
-FROM twenty AS twenty-pollux
-
-COPY --chmod=0555 .pollux/twenty/entrypoint.sh /usr/local/bin/pollux-twenty
-COPY --chmod=0555 .pollux/twenty/migrate.sh /usr/local/bin/pollux-twenty-migrate
-
-ENTRYPOINT ["/usr/local/bin/pollux-twenty"]
-CMD ["node", "dist/main"]
