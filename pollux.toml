@@ -1,31 +1,63 @@
 manifest = 1
 
+# Twenty's own Dockerfile, stage `twenty` (server and frontend), built from
+# this commit. The image's entrypoint is Twenty's own.
 [services.web]
 port = 3000
 health = "/healthz"
 size = "shared-cpu-1x:2048"
+build = { dockerfile = "packages/twenty-docker/twenty/Dockerfile", context = ".", target = "twenty" }
 
 [services.web.scale]
 min = 2
 max = 2
 
-[services.web.build]
-context = "."
-dockerfile = ".pollux/twenty/Dockerfile"
+# Servers never migrate on start: the migrate task does, once per release,
+# so the two web machines and the worker never race.
+[services.web.env]
+NODE_PORT = "${PORT}"
+DISABLE_DB_MIGRATIONS = "true"
+DISABLE_CRON_JOBS_REGISTRATION = "true"
 
 [services.worker]
 size = "shared-cpu-1x:2048"
 command = ["yarn", "worker:prod"]
 
+[services.worker.env]
+DISABLE_DB_MIGRATIONS = "true"
+DISABLE_CRON_JOBS_REGISTRATION = "true"
+
+# Twenty's names for what Pollux provides, and the two keys it needs. A
+# project variable of the same name (production's are set by hand) wins over
+# a generated secret.
+[env]
+PG_DATABASE_URL = "${DATABASE_URL}"
+REDIS_URL = "${CACHE_URL}"
+SERVER_URL = "${POLLUX_URL}"
+STORAGE_TYPE = "S_3"
+STORAGE_S3_ENDPOINT = "${STORAGE_ENDPOINT}"
+STORAGE_S3_NAME = "${STORAGE_NAME}"
+STORAGE_S3_REGION = "${STORAGE_REGION}"
+STORAGE_S3_ACCESS_KEY_ID = "${STORAGE_ACCESS_KEY_ID}"
+STORAGE_S3_SECRET_ACCESS_KEY = "${STORAGE_SECRET_ACCESS_KEY}"
+STORAGE_S3_PRESIGNED_URL_ENABLED = "false"
+ENCRYPTION_KEY = "${secret}"
+APP_SECRET = "${secret}"
+
+# The task runs through Twenty's entrypoint without the DISABLE_* settings
+# (tasks get [env] only): it sets up an empty database or upgrades it,
+# flushes the cache and registers the cron jobs; the entrypoint only warns
+# when the upgrade fails, so the command runs the upgrade once more to fail
+# the release instead.
 [database.main]
-migrate = ["pollux-twenty-migrate"]
+migrate = ["yarn", "command:prod", "upgrade"]
 
 [storage.files]
 
-[twins]
-source = "empty"
-
+# BullMQ's queue: never evict.
 [cache]
 size = "shared-cpu-1x:512"
 evict = false
 
+[twins]
+source = "empty"
