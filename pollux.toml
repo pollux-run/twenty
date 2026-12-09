@@ -2,11 +2,13 @@ manifest = 1
 
 # Twenty built from this commit with .pollux/twenty/Dockerfile, upstream's
 # Dockerfile bounded to 4 GiB build machines (stage `twenty`, Twenty's own entrypoint).
+# DIAGNOSTIC (attempt 3, not for merging): server only, no frontend, to tell
+# whether attempt 2 failed in the frontend stages.
 [services.web]
 port = 3000
 health = "/healthz"
 size = "shared-cpu-1x:2048"
-build = { dockerfile = ".pollux/twenty/Dockerfile", context = ".", target = "twenty" }
+build = { dockerfile = ".pollux/twenty/Dockerfile", context = ".", target = "twenty-server" }
 
 [services.web.scale]
 min = 2
