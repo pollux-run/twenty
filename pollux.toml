@@ -29,3 +29,11 @@ source = "empty"
 size = "shared-cpu-1x:512"
 evict = false
 
+[inference]
+gateway = "models"
+
+# Named "openai" to replace Twenty's built-in OpenAI provider, which the
+# injected OPENAI_API_KEY would otherwise switch on with models the gateway lacks.
+[env]
+AI_PROVIDERS = '{"openai":{"npm":"@ai-sdk/openai-compatible","label":"Pollux","baseUrl":"${OPENAI_BASE_URL}","apiKey":"${OPENAI_API_KEY}","dataResidency":"eu","models":[{"name":"agent","label":"gpt-oss-120b","contextWindowTokens":131072,"maxOutputTokens":16384,"inputCostPerMillionTokens":0.15,"outputCostPerMillionTokens":0.6}]}}'
+
