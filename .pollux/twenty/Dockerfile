@@ -1,5 +1,10 @@
-# Production build stages adapted from packages/twenty-docker/twenty/Dockerfile.
-# Build context is the root of the fork so COPY reads the branch's source.
+# Twenty's packages/twenty-docker/twenty/Dockerfile (stages server-deps to
+# twenty), changed only to build within a 4 GiB Pollux build machine: the
+# server is built before the frontend's dependencies are installed, Nx runs one
+# task at a time, and the Node heaps and Vite's native workers are bounded.
+# Upstream builds the two halves side by side with an 8 GiB frontend heap.
+# Delete this file and point pollux.toml at upstream's once Pollux builds can
+# have about 8 GiB of memory. Keep it in step with upstream's on every sync.
 
 # ===========================================================================
 # Base image
@@ -81,7 +86,10 @@ RUN yarn workspaces focus twenty-monorepo twenty-front twenty-front-component-re
 
 FROM front-deps AS twenty-front-build
 
-ENV NX_DAEMON=false NX_PARALLEL=1 NODE_OPTIONS=--max-old-space-size=3072
+# One task at a time, and native tools bounded too: tsgo and esbuild (Go)
+# get one thread and a soft memory limit, Rust tools one thread.
+ENV NX_DAEMON=false NX_PARALLEL=1 NODE_OPTIONS=--max-old-space-size=3072 \
+    GOMAXPROCS=1 GOGC=50 GOMEMLIMIT=1536MiB RAYON_NUM_THREADS=1 UV_THREADPOOL_SIZE=2
 
 COPY ./packages/twenty-front /app/packages/twenty-front
 COPY ./packages/twenty-front-component-renderer /app/packages/twenty-front-component-renderer
@@ -89,19 +97,21 @@ COPY ./packages/twenty-ui /app/packages/twenty-ui
 COPY ./packages/twenty-shared /app/packages/twenty-shared
 COPY ./packages/twenty-sdk /app/packages/twenty-sdk
 COPY ./packages/twenty-client-sdk /app/packages/twenty-client-sdk
-# Let Nx finish the workspace prerequisites before starting Vite. Its
-# scheduler and plugin processes otherwise remain resident during bundling.
-RUN npx nx run twenty-front:lingui:extract && \
-    npx nx run twenty-front:lingui:compile && \
-    npx nx run-many --target=build \
-      --projects=twenty-ui,twenty-shared,twenty-client-sdk,twenty-sdk,twenty-front-component-renderer \
-      --parallel=1
+# Let Nx finish the workspace prerequisites before starting Vite, one step
+# per RUN so that a failing step is named in the build log and no Nx
+# scheduler stays resident across steps.
+RUN npx nx run twenty-front:lingui:extract
+RUN npx nx run twenty-front:lingui:compile
+RUN npx nx run twenty-shared:build
+RUN npx nx run twenty-ui:build
+RUN npx nx run twenty-client-sdk:build
+RUN npx nx run twenty-sdk:build
+RUN npx nx run twenty-front-component-renderer:build
 
 # Bound both the Node heap and the native bundler workers in the 4 GiB guest.
 # Oxc minifies in-process and keeps Vite's output chunk-size checks enabled.
 RUN cd /app/packages/twenty-front && \
     NODE_ENV=production NODE_OPTIONS=--max-old-space-size=2432 \
-    RAYON_NUM_THREADS=1 GOMAXPROCS=2 UV_THREADPOOL_SIZE=2 \
     node ../../node_modules/vite/bin/vite.js build --minify oxc
 
 
@@ -195,11 +205,3 @@ COPY --chown=1000 --from=twenty-front-build /app/packages/twenty-front/build /ap
 
 LABEL org.opencontainers.image.description="Twenty image with backend and frontend."
 
-
-FROM twenty AS twenty-pollux
-
-COPY --chmod=0555 .pollux/twenty/entrypoint.sh /usr/local/bin/pollux-twenty
-COPY --chmod=0555 .pollux/twenty/migrate.sh /usr/local/bin/pollux-twenty-migrate
-
-ENTRYPOINT ["/usr/local/bin/pollux-twenty"]
-CMD ["node", "dist/main"]

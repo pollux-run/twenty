@@ -643,28 +643,26 @@ describe('MCP tool execution (integration)', () => {
 
     const toIds = ({ records }: FoundRecords) => records.map(({ id }) => id);
 
+    const COMPANY_RELATION_FILTER = {
+      type: 'object',
+      description: expect.stringContaining('find_many_companies'),
+    };
+
     it('should advertise a filter on the related company in the find_many_people schema', async () => {
       expect(await learnToolSchema(TOOL_NAMES.findPeople)).toMatchObject({
-        properties: { company: { $ref: '#/$defs/company_RecordFilter' } },
-        $defs: {
-          company_RecordFilter: {
-            properties: { name: { $ref: '#/$defs/TextFilter' } },
-          },
-        },
+        properties: { company: COMPANY_RELATION_FILTER },
       });
     });
 
     it('should advertise relation filters on system objects but not on bulk mutation tools', async () => {
       expect(await learnToolSchema('find_many_note_targets')).toMatchObject({
-        properties: {
-          targetCompany: { $ref: '#/$defs/company_RecordFilter' },
-        },
+        properties: { targetCompany: COMPANY_RELATION_FILTER },
       });
 
       const deleteManySchema = await learnToolSchema('delete_many_people');
 
       expect(JSON.stringify(deleteManySchema)).not.toContain(
-        'company_RecordFilter',
+        'find_many_companies',
       );
     });
 
@@ -704,6 +702,77 @@ describe('MCP tool execution (integration)', () => {
         companyId,
       ]);
       expect(await findCompanyIdsByPersonLastName('Unlinked')).toEqual([]);
+    });
+  });
+
+  describe('restore_records and destroy_records', () => {
+    const namePrefix = `mcp-restore-${randomUUID()}`;
+    let deletedCompanyId: string;
+    let activeCompanyId: string;
+
+    type CompanyRow = { id: string; deletedAt: string | null; updatedAt: Date };
+
+    const findCompanyRows = async (): Promise<CompanyRow[]> =>
+      (await global.testDataSource.query(
+        `SELECT id, "deletedAt", "updatedAt" FROM "${TEST_WORKSPACE_SCHEMA}"."company" WHERE id = ANY($1) ORDER BY name`,
+        [[deletedCompanyId, activeCompanyId]],
+      )) as CompanyRow[];
+
+    beforeAll(async () => {
+      deletedCompanyId = (
+        await executeWorkspaceTool<CreatedRecord>(TOOL_NAMES.createCompany, {
+          name: `${namePrefix}-a-deleted`,
+        })
+      ).id;
+      activeCompanyId = (
+        await executeWorkspaceTool<CreatedRecord>(TOOL_NAMES.createCompany, {
+          name: `${namePrefix}-b-active`,
+        })
+      ).id;
+
+      const deletePayload = parseToolPayload<DatabaseToolPayload<unknown>>(
+        await callMcpTool('delete_records', {
+          objectName: 'company',
+          filter: { id: { in: [deletedCompanyId] } },
+        }),
+      );
+
+      expect(deletePayload.success).toBe(true);
+    });
+
+    afterAll(async () => {
+      await deleteRecordsByIds('company', [deletedCompanyId, activeCompanyId]);
+    });
+
+    it('should restore only the deleted records matching the filter', async () => {
+      const [, activeBefore] = await findCompanyRows();
+
+      const payload = parseToolPayload<DatabaseToolPayload<CreatedRecord[]>>(
+        await callMcpTool('restore_records', {
+          objectName: 'company',
+          filter: { name: { like: `${namePrefix}%` } },
+        }),
+      );
+
+      expect(payload.success).toBe(true);
+      expect(payload.result).toEqual([{ id: deletedCompanyId }]);
+
+      const [deletedAfter, activeAfter] = await findCompanyRows();
+
+      expect(deletedAfter.deletedAt).toBeNull();
+      expect(activeAfter.updatedAt).toEqual(activeBefore.updatedAt);
+    });
+
+    it('should permanently remove the records matching the filter', async () => {
+      const payload = parseToolPayload<DatabaseToolPayload<unknown>>(
+        await callMcpTool('destroy_records', {
+          objectName: 'company',
+          filter: { id: { in: [deletedCompanyId, activeCompanyId] } },
+        }),
+      );
+
+      expect(payload.success).toBe(true);
+      expect(await findCompanyRows()).toEqual([]);
     });
   });
 });
